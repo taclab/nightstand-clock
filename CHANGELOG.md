@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 - **Feels like.** A new **Feels like** setting under **Weather** shows the entity's apparent temperature in the Weather widget, beside the condition icon under the temperature, such as "Feels like 14°", in the page's language. It is off by default, and nothing shows when the weather integration does not provide `apparent_temperature`. Thanks to @stelgado (#2).
 
