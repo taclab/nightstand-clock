@@ -71,7 +71,7 @@ Kiosk Satellite still decides when the screensaver starts and stops, its brightn
 | | Background color | Black by default, best on OLED screens. Night mode always uses black |
 | Weather | Weather entity | A Home Assistant `weather.*` entity for the Weather widget and the full screen digital clock |
 | | Place name | Shown above the temperature. Empty uses the entity's name |
-| | Feels like | The apparent temperature under the current one in the Weather widget, when the entity's integration provides it. Off by default |
+| | Feels like | The apparent temperature in the Weather widget, beside the condition icon under the temperature, when the entity's integration provides it. Off by default |
 | Alarm | Next alarm entity | Empty by default, to show the kiosk's own alarms from **Settings > Alarms**, without Home Assistant. This needs Kiosk Satellite 2026.11.30 or newer. Older releases can use the kiosk's **Next alarm** sensor instead, which Kiosk Satellite adds to its ESPHome device in Home Assistant with **Expose kiosk entities** on. A chosen entity takes over from the kiosk's alarms. Only the full screen clocks show the alarm, when it rings within a day, including a snoozed one |
 | Night mode | Night mode | Off, Always, Schedule, Room light sensor or Home Assistant entity |
 | | Night starts at / ends at | Hours for Schedule, such as 22 to 7 |
