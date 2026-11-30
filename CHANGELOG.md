@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Feels like.** A new **Feels like** setting under **Weather** shows the entity's apparent temperature in the Weather widget, beside the condition icon under the temperature, such as "Feels like 14°", in the page's language. It is off by default, and nothing shows when the weather integration does not provide `apparent_temperature`. Thanks to @stelgado (#2).
+
 ## 1.6.0
 
 - **The kiosk's own alarms, without Home Assistant.** With **Next alarm entity** left empty, the full screen clocks now show the next alarm from **Settings > Alarms** in Kiosk Satellite 2026.11.30 or newer, a snoozed one included. A chosen entity still takes over, so nothing changes for a setup that has one. On an older Kiosk Satellite, the plugin's status says to update it or pick an entity.
