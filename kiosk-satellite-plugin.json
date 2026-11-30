@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "nightstand-clock",
   "name": "Nightstand Clock",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "apiVersion": 1,
   "minAppVersion": "2026.10.30",
   "minAndroidSdk": 24,
@@ -162,7 +162,7 @@
       "title": "Next alarm entity",
       "default": "",
       "group": "Alarm",
-      "description": "The kiosk's Next alarm sensor from its ESPHome device in Home Assistant, such as sensor.echo_show_next_alarm. Only the full screen clocks show the alarm, when it rings within a day."
+      "description": "Leave empty to show the kiosk's own alarms, from Settings > Alarms, with Kiosk Satellite 2026.11.30 or newer. Or pick a next alarm sensor from Home Assistant, such as sensor.echo_show_next_alarm. Only the full screen clocks show the alarm, when it rings within a day."
     },
     {
       "key": "nightMode",
@@ -171,7 +171,7 @@
       "default": "Off",
       "options": ["Off", "Always", "Schedule", "Room light sensor", "Home Assistant entity"],
       "group": "Night mode",
-      "description": "Draws everything in one dim color, red by default, so the screen does not light up the room. Night mode can follow the hours you choose, the device's own light sensor or a Home Assistant entity."
+      "description": "Draws everything in one dim color, red by default, so the screen does not light up the room. Night mode can follow the hours you choose, the room's light or a Home Assistant entity. Kiosk Satellite's own widgets over the clock take the night color too."
     },
     {
       "key": "nightColor",
@@ -249,7 +249,7 @@
       "input": "field",
       "unit": "lx",
       "group": "Night mode",
-      "description": "Night starts at or below this level and ends above 1.25 times it, so a flickering reading does not switch back and forth. To try it, type a level above the current reading.",
+      "description": "Night starts at or below this level and ends above 1.25 times it, so a flickering reading does not switch back and forth. The level comes from the device's light sensor, or from the Home Assistant sensor that Adaptive brightness follows in Kiosk Satellite. To try it, type a level above the current reading.",
       "visibleWhen": { "key": "nightMode", "equals": "Room light sensor" }
     }
   ],

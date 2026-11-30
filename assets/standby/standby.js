@@ -237,7 +237,7 @@
     return date.getHours() < 12 ? 'AM' : 'PM';
   }
 
-  // The kiosk's next alarm, from its Next alarm sensor. It shows once it rings within a day, as on the phone.
+  // The kiosk's next alarm, from Kiosk Satellite or a Next alarm sensor. It shows once it rings within a day, as on the phone.
   var alarmAt = typeof options.alarm === 'string' ? Date.parse(options.alarm) : NaN;
   if (!isFinite(alarmAt)) alarmAt = null;
   function alarmDue(now) {

@@ -72,21 +72,23 @@ Kiosk Satellite still decides when the screensaver starts and stops, its brightn
 | Weather | Weather entity | A Home Assistant `weather.*` entity for the Weather widget and the full screen digital clock |
 | | Place name | Shown above the temperature. Empty uses the entity's name |
 | | Feels like | The apparent temperature under the current one in the Weather widget, when the entity's integration provides it. Off by default |
-| Alarm | Next alarm entity | The kiosk's **Next alarm** sensor, which Kiosk Satellite adds to its ESPHome device in Home Assistant with **Expose kiosk entities** on. Only the full screen clocks show the alarm, when it rings within a day |
+| Alarm | Next alarm entity | Empty by default, to show the kiosk's own alarms from **Settings > Alarms**, without Home Assistant. This needs Kiosk Satellite 2026.11.30 or newer. Older releases can use the kiosk's **Next alarm** sensor instead, which Kiosk Satellite adds to its ESPHome device in Home Assistant with **Expose kiosk entities** on. A chosen entity takes over from the kiosk's alarms. Only the full screen clocks show the alarm, when it rings within a day, including a snoozed one |
 | Night mode | Night mode | Off, Always, Schedule, Room light sensor or Home Assistant entity |
 | | Night starts at / ends at | Hours for Schedule, such as 22 to 7 |
-| | Room light level | For Room light sensor, which reads the device's own sensor. Night starts at or below this level, 5 lx by default, up to 10000, and ends above 1.25 times it. To try it, type a level above the current reading. The **Read** button just below shows the sensor's current reading, and the plugin's status follows it. On a device without a sensor, the plugin's status says so and night mode stays off |
+| | Room light level | For Room light sensor, which reads the device's own sensor, or the Home Assistant sensor that **Adaptive brightness** follows in Kiosk Satellite 2026.11.37 or newer. Night starts at or below this level, 5 lx by default, up to 10000, and ends above 1.25 times it. To try it, type a level above the current reading. The **Read** button just below shows the current reading and where it comes from, and the plugin's status follows it. With no light level at all, the plugin's status says so and night mode stays off |
 | | Night entity | Night while it is `on`, `true` or `below_horizon` (`sun.sun`). For a number, such as an illuminance sensor, night below the threshold. While the entity is unavailable, night mode keeps its last state |
 | | Darkness threshold | For a numeric night entity. Night ends once the value climbs 10% above the threshold (at least 1), so a flickering sensor does not switch back and forth |
 | | Night color | Everything is drawn in this color at night. Red by default |
 | | Night brightness | Dims the clock further at night, in percent |
 
+At night, the widgets and the At a Glance row that Kiosk Satellite draws over the clock take the night color too, dimmed like the clock, in every night mode. This needs Kiosk Satellite 2026.11.6 or newer.
+
 ## Data and permissions
 
 The plugin declares three capabilities:
 
-- `screensaver` to draw the clock.
-- `host.read` to follow the weather entity, the night entity and the next alarm entity through Kiosk Satellite's own Home Assistant connection, and to read the device's light sensor for the Room light sensor night mode.
+- `screensaver` to draw the clock and tint Kiosk Satellite's widgets over it at night.
+- `host.read` to follow the weather entity, the night entity and the next alarm entity through Kiosk Satellite's own Home Assistant connection, to read the room's light level for the Room light sensor night mode, to follow the kiosk's own alarms, and to know when the screensaver shows so the night tint can be set again.
 - `ha` to call `weather.get_forecasts` for today's high and low when the weather entity has no forecast attribute: every 30 minutes, or every 5 minutes while there is no entry for today, such as just after midnight. The high and the low disappear once their day is over.
 
 It sends nothing anywhere else. The screensaver page has no network access. The Inter font is bundled under the SIL Open Font License (`assets/standby/fonts/OFL.txt`), and so are the digits of Archivo, at its widest, for the full screen analog dial (`assets/standby/fonts/OFL-Archivo.txt`).
@@ -123,7 +125,7 @@ Then install `dist/nightstand-clock-<version>.zip` from **Plugin Manager > Devel
 
 - `src/nightstand/clock/`: the plugin. It turns the settings and the Home Assistant readings into rendering options and republishes the screensaver only when they change.
 - `assets/standby/`: the screensaver page. Everything is drawn in SVG and scales to any screen.
-- `tests/NightstandClockTest.java`: settings, weather, forecast and night mode against a fake host.
+- `tests/NightstandClockTest.java`: settings, weather, forecast, alarms, night mode and the widget tint against a fake host.
 
 To preview the page in a desktop browser, serve the repository (`python3 -m http.server`) and open `assets/standby/index.html#` followed by URL-encoded options, for example `#%7B%22clock%22%3A%22digital%22%7D` for `{"clock":"digital"}`.
 

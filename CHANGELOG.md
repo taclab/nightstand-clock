@@ -4,6 +4,13 @@
 
 - **Feels like.** A new **Feels like** setting under **Weather** shows the entity's apparent temperature under the current one in the Weather widget, such as "Feels like 14°", in the page's language. It is off by default, and nothing shows when the weather integration does not provide `apparent_temperature`.
 
+## 1.6.0
+
+- **The kiosk's own alarms, without Home Assistant.** With **Next alarm entity** left empty, the full screen clocks now show the next alarm from **Settings > Alarms** in Kiosk Satellite 2026.11.30 or newer, a snoozed one included. A chosen entity still takes over, so nothing changes for a setup that has one. On an older Kiosk Satellite, the plugin's status says to update it or pick an entity.
+- **Kiosk Satellite's widgets go dark too.** At night, the widgets and the At a Glance row that Kiosk Satellite draws over the clock take the night color, dimmed like the clock, in every night mode. They kept their own colors before. This needs Kiosk Satellite 2026.11.6 or newer.
+- **Room light from Home Assistant.** In Kiosk Satellite 2026.11.37 or newer, while **Adaptive brightness** follows a Home Assistant sensor, the **Room light sensor** night mode reads that sensor instead of the device's own, so it also works on a device with no sensor. The **Read** button and the plugin's status say when the reading comes from Home Assistant. The level may need adjusting, since the two may not measure the same room the same way.
+- A new icon, with the hands at 10:09 instead of 3:10.
+
 ## 1.5.1
 
 - **Night mode from the room's light.** The new **Room light sensor** choice under **Night mode** follows the device's own light sensor, with no Home Assistant entity. **Room light level** sets the level, 5 lx by default, and a **Read** button just below it shows the sensor's current reading, which the plugin's status also follows. A device without a sensor stays in day mode and the plugin's status says why.

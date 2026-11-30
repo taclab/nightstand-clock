@@ -2,12 +2,14 @@
 package nightstand.clock;
 
 import java.util.ArrayDeque;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -18,7 +20,8 @@ import me.jxl.kiosk.plugins.PluginHost;
 
 /**
  * Publishes the nightstand clock screensaver. The page draws the clock itself. This class turns the settings into
- * rendering options and follows the Home Assistant entities behind the weather widget and night mode.
+ * rendering options, follows the Home Assistant entities, the room's light and the kiosk's alarms behind the widgets
+ * and night mode, and tints Kiosk Satellite's own widgets over the clock at night.
  *
  * KS callbacks and the plugin's own timer thread both change the state below, so every access holds {@code lock}.
  */
@@ -35,6 +38,10 @@ public final class NightstandClockPlugin implements KioskPlugin {
     static final String LIGHT_EVENT = "device.light";
     /** Night ends above the threshold times this, the margin KS's own Clock screensaver uses. */
     static final double LIGHT_MARGIN = 1.25;
+    static final String ALARM_EVENT = "alarm.state";
+    static final String SCREENSAVER_EVENT = "screensaver.state";
+    /** How often the tint checks the clock, for the hours of a night mode Schedule. */
+    static final long TINT_CHECK_MS = 30_000;
 
     private final Object lock = new Object();
     private PluginHost host;
@@ -48,9 +55,14 @@ public final class NightstandClockPlugin implements KioskPlugin {
     private String weatherEntity = "";
     private String nightEntity = "";
     private String alarmEntity = "";
-    /** The next alarm as Home Assistant wrote it, such as 2026-10-30T05:30:00+00:00, or null when none is set. */
+    /** The next alarm as Home Assistant or KS wrote it, such as 2026-10-30T05:30:00+00:00, or null when none is set. */
     private String alarm;
     private boolean alarmKnown;
+    /** Following KS's own alarms, when no Next alarm entity is picked. */
+    private boolean alarmFollowed;
+    private int alarmRevision;
+    /** KS is older than its alarms for plugins, 2026.11.30. */
+    private boolean alarmUnsupported;
     private Weather weather;
     private Weather.Day forecast;
     private long forecastAt;
@@ -60,10 +72,14 @@ public final class NightstandClockPlugin implements KioskPlugin {
     private int lightRevision;
     /** Null until the host has answered whether the device has a sensor. */
     private Boolean lightPresent;
+    /** Where the light level comes from: sensor, entity (Home Assistant) or none. Older KS releases leave it out. */
+    private String lightSource;
     private Double roomLux;
     private Boolean nightActive;
     private Map<String, Object> published;
     private String lastStatus;
+    /** The tint last asked of KS for its widgets over the clock, or null for their own colors. */
+    private String tint;
 
     @Override public void start(PluginHost host, Map<String, Object> settings) {
         synchronized (lock) {
@@ -80,6 +96,14 @@ public final class NightstandClockPlugin implements KioskPlugin {
                     if (alive) refreshForecast();
                 }
             }, FORECAST_INTERVAL_MS, FORECAST_INTERVAL_MS, TimeUnit.MILLISECONDS);
+            // A Schedule starts and ends night mode on the hour, with no event to say so.
+            timer.scheduleWithFixedDelay(() -> {
+                synchronized (lock) {
+                    if (alive) applyTint();
+                }
+            }, TINT_CHECK_MS, TINT_CHECK_MS, TimeUnit.MILLISECONDS);
+            // KS drops the tint whenever the screensaver leaves the screen, so set it again each time it shows.
+            host.subscribe(SCREENSAVER_EVENT);
             configure(settings);
         }
     }
@@ -112,9 +136,12 @@ public final class NightstandClockPlugin implements KioskPlugin {
             alarmEntity = nextAlarm;
             follow();
             followLight("Room light sensor".equals(settings.get("nightMode")));
+            // Without an entity, the full screen clocks show the kiosk's own alarms.
+            followAlarm(full && alarmEntity.isEmpty());
             // The threshold may have changed while the entity or the sensor kept its value.
             updateNight();
             publish();
+            applyTint();
         }
     }
 
@@ -141,6 +168,7 @@ public final class NightstandClockPlugin implements KioskPlugin {
         lightFollowed = wanted;
         lightRevision++;
         lightPresent = null;
+        lightSource = null;
         roomLux = null;
         nightActive = null;
         if (!wanted) {
@@ -157,10 +185,49 @@ public final class NightstandClockPlugin implements KioskPlugin {
                     return;
                 }
                 Map<?, ?> level = (Map<?, ?>) data;
-                lightPresent = !Boolean.FALSE.equals(level.get("present"));
+                lightSource = level.get("source") instanceof String ? (String) level.get("source") : null;
+                lightPresent = !Boolean.FALSE.equals(level.get("present")) && !"none".equals(lightSource);
                 // A reading that arrived before this answer is the newer one.
                 if (roomLux == null && level.get("lux") instanceof Number) roomLux = ((Number) level.get("lux")).doubleValue();
                 updateNight();
+                publish();
+                applyTint();
+            }
+        });
+    }
+
+    /**
+     * Start or stop following KS's own alarms. Like the light sensor, the event sends no snapshot, so ask for the state.
+     * KS releases before 2026.11.30 refuse the subscription, and the status says so.
+     */
+    private void followAlarm(boolean wanted) {
+        if (wanted == alarmFollowed) return;
+        alarmFollowed = wanted;
+        alarmRevision++;
+        alarm = null;
+        alarmKnown = false;
+        if (!wanted) {
+            if (!alarmUnsupported) host.unsubscribe(ALARM_EVENT);
+            alarmUnsupported = false;
+            return;
+        }
+        try {
+            host.subscribe(ALARM_EVENT);
+        } catch (IllegalArgumentException e) {
+            alarmUnsupported = true;
+            return;
+        }
+        final int revision = alarmRevision;
+        host.executeCommand("getAlarmState", Collections.emptyMap(), (ok, data, error) -> {
+            synchronized (lock) {
+                // An event that arrived before this answer is the newer one.
+                if (!alive || revision != alarmRevision || alarmKnown) return;
+                if (!ok || !(data instanceof Map)) {
+                    host.log("Could not read the kiosk's alarms: " + error);
+                    return;
+                }
+                alarm = alarmTime(((Map<?, ?>) data).get("next"));
+                alarmKnown = true;
                 publish();
             }
         });
@@ -170,12 +237,19 @@ public final class NightstandClockPlugin implements KioskPlugin {
         return ClockOptions.number(settings.get("nightLux"), 5, 0, 10000);
     }
 
+    /** " from Home Assistant" while KS's Adaptive brightness lends its Home Assistant sensor, else nothing. */
+    private String lightOrigin() {
+        return "entity".equals(lightSource) ? " from Home Assistant" : "";
+    }
+
     /** The Read button under the level: the latest reading, shown under the button. */
     private void readLight(String run) {
-        if (Boolean.FALSE.equals(lightPresent)) host.setupResult(run, "error", "This device has no light sensor.");
+        if (Boolean.FALSE.equals(lightPresent)) host.setupResult(run, "error", NO_LIGHT);
         else if (roomLux == null) host.setupResult(run, "error", "No reading yet.");
-        else host.setupResult(run, "success", Math.round(roomLux) + " lx");
+        else host.setupResult(run, "success", Math.round(roomLux) + " lx" + lightOrigin());
     }
+
+    static final String NO_LIGHT = "This device has no light sensor, and Adaptive brightness in Kiosk Satellite follows no Home Assistant sensor.";
 
     @Override public void onEvent(String event, Map<String, Object> payload) {
         if (event.equals("settings.button")) {
@@ -188,9 +262,30 @@ public final class NightstandClockPlugin implements KioskPlugin {
             synchronized (lock) {
                 if (!lightFollowed || !(payload.get("lux") instanceof Number)) return;
                 lightPresent = true;
+                // KS sends a reading again when Adaptive brightness switches between the sensor and Home Assistant.
+                if (payload.get("source") instanceof String) lightSource = (String) payload.get("source");
                 roomLux = ((Number) payload.get("lux")).doubleValue();
                 updateNight();
                 publish();
+                applyTint();
+            }
+            return;
+        }
+        if (event.equals("ks." + ALARM_EVENT)) {
+            synchronized (lock) {
+                if (!alarmFollowed) return;
+                alarm = alarmTime(payload.get("next"));
+                alarmKnown = true;
+                publish();
+            }
+            return;
+        }
+        if (event.equals("ks." + SCREENSAVER_EVENT)) {
+            synchronized (lock) {
+                if (!alive) return;
+                // Gone with the screensaver either way. On its return, ask for it again.
+                tint = null;
+                if (Boolean.TRUE.equals(payload.get("active"))) applyTint();
             }
             return;
         }
@@ -211,6 +306,51 @@ public final class NightstandClockPlugin implements KioskPlugin {
                 alarmKnown = true;
             }
             publish();
+            applyTint();
+        }
+    }
+
+    /** Whether the page shows night mode now, by the same rules as its own nightNow. */
+    private boolean nightNow() {
+        switch (ClockOptions.choice(settings.get("nightMode"), "Off", "Off", "Always", "Schedule", "Room light sensor", "Home Assistant entity")) {
+            case "Always": return true;
+            case "Schedule": return scheduled(Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+                (int) ClockOptions.number(settings.get("nightStart"), 22, 0, 23), (int) ClockOptions.number(settings.get("nightEnd"), 7, 0, 23));
+            case "Off": return false;
+            default: return Boolean.TRUE.equals(nightActive);
+        }
+    }
+
+    /** Night from the start hour up to the end hour, across midnight when the end comes first. Never when they match. */
+    public static boolean scheduled(int hour, int start, int end) {
+        if (start == end) return false;
+        return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+    }
+
+    /** The night color dimmed by the night brightness over black, the way the page dims the clock. KS wants it opaque. */
+    static String tintColor(String color, double brightness) {
+        int rgb = Integer.parseInt(color.substring(1), 16);
+        double scale = brightness / 100;
+        return String.format(Locale.ROOT, "#%02X%02X%02X", Math.round((rgb >> 16 & 0xFF) * scale),
+            Math.round((rgb >> 8 & 0xFF) * scale), Math.round((rgb & 0xFF) * scale));
+    }
+
+    /**
+     * Draw Kiosk Satellite's widgets and At a Glance row over the clock in the night color, or give them their own
+     * colors back. KS refuses while another screensaver shows, and releases before 2026.11.6 have no tint. Either way
+     * nothing changes, so the answer does not matter.
+     */
+    private void applyTint() {
+        String wanted = nightNow()
+            ? tintColor(ClockOptions.color(settings.get("nightColor"), "#FF2A1F"), ClockOptions.number(settings.get("nightBrightness"), 70, 20, 100))
+            : null;
+        if (Objects.equals(wanted, tint)) return;
+        tint = wanted;
+        try {
+            if (wanted != null) host.executeCommand("setScreensaverTint", Collections.singletonMap("color", wanted), (ok, data, error) -> {});
+            else host.executeCommand("clearScreensaverTint", Collections.emptyMap(), (ok, data, error) -> {});
+        } catch (RuntimeException e) {
+            host.log("Kiosk Satellite cannot tint its widgets: " + e.getMessage());
         }
     }
 
@@ -364,12 +504,16 @@ public final class NightstandClockPlugin implements KioskPlugin {
             status.append(nightActive == null ? " Waiting for " + nightEntity + "." : nightActive ? " Night mode on." : " Night mode off.");
         }
         if (lightFollowed) {
-            if (Boolean.FALSE.equals(lightPresent)) status.append(" This device has no light sensor, so night mode stays off.");
+            if (Boolean.FALSE.equals(lightPresent)) status.append(" ").append(NO_LIGHT).append(" Night mode stays off.");
             else if (roomLux == null) status.append(" Waiting for the light sensor.");
-            else status.append(Boolean.TRUE.equals(nightActive) ? " Night mode on (" : " Night mode off (").append(Math.round(roomLux)).append(" lx).");
+            else status.append(Boolean.TRUE.equals(nightActive) ? " Night mode on (" : " Night mode off (")
+                .append(Math.round(roomLux)).append(" lx").append(lightOrigin()).append(").");
         }
         if (!alarmEntity.isEmpty()) {
             status.append(!alarmKnown ? " Waiting for " + alarmEntity + "." : alarm == null ? " No alarm set." : " Next alarm: " + alarm + ".");
+        } else if (alarmFollowed) {
+            status.append(alarmUnsupported ? " Kiosk Satellite 2026.11.30 or newer shows its alarms here. Until then, pick a Next alarm entity."
+                : !alarmKnown ? " Waiting for the kiosk's alarms." : alarm == null ? " No alarm set." : " Next alarm: " + alarm + ".");
         }
         String text = status.toString();
         if (text.equals(lastStatus)) return;
@@ -388,6 +532,8 @@ public final class NightstandClockPlugin implements KioskPlugin {
             // KS removes the screensaver and every subscription when the session ends.
             subscribed.clear();
             lightFollowed = false;
+            alarmFollowed = false;
+            tint = null;
             published = null;
             ending = timer;
             timer = null;
